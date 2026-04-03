@@ -1,0 +1,201 @@
+apiVersion: zeabur.com/v1
+kind: Template
+metadata:
+  name: Penpot
+spec:
+  description: Penpot is the open-source design and prototyping platform for design and code collaboration.
+  icon: https://raw.githubusercontent.com/penpot/penpot/main/frontend/resources/images/icons/penpot-logo-icon.svg
+  tags:
+    - Design
+    - Collaboration
+    - Prototyping
+    - Open Source
+  readme: |
+    # Penpot
+
+    [Penpot](https://penpot.app) is the first open-source design and prototyping platform for cross-domain teams.
+
+    ## Getting Started
+
+    1. After deployment, bind a domain to the **penpot-frontend** service.
+    2. Update the `PENPOT_PUBLIC_URI` variable on **all three Penpot services** (frontend, backend, exporter) to match your domain (e.g. `https://your-domain.zeabur.app`).
+    3. Restart all services after updating the URI.
+    4. Open your domain and register a new account.
+
+    ## Notes
+
+    - Email verification is disabled by default for convenience. Enable it by removing `disable-email-verification` from `PENPOT_FLAGS` and configuring SMTP.
+    - Secure session cookies are disabled by default. If you bind a custom domain with HTTPS, remove `disable-secure-session-cookies` from `PENPOT_FLAGS`.
+    - The `PENPOT_SECRET_KEY` is auto-generated. Keep it consistent across services.
+
+  variables:
+    - key: PUBLIC_DOMAIN
+      type: DOMAIN
+      name: Domain
+      description: The domain to access Penpot
+    - key: PENPOT_SECRET_KEY
+      type: STRING
+      name: Secret Key
+      description: Secret key for signing tokens (auto-generated if left empty)
+
+  services:
+    # --- PostgreSQL ---
+    - name: penpot-postgres
+      icon: https://raw.githubusercontent.com/zeabur/service-icons/main/marketplace/postgresql.svg
+      template: PREBUILT
+      spec:
+        source:
+          image: postgres:15
+        ports:
+          - id: postgres
+            port: 5432
+            type: TCP
+        volumes:
+          - id: pgdata
+            dir: /var/lib/postgresql/data
+        env:
+          POSTGRES_USER:
+            default: penpot
+          POSTGRES_PASSWORD:
+            default: ${POSTGRES_PASSWORD}
+            expose: true
+          POSTGRES_DB:
+            default: penpot
+          PGDATA:
+            default: /var/lib/postgresql/data/pgdata
+
+    # --- Valkey (Redis-compatible) ---
+    - name: penpot-valkey
+      icon: https://raw.githubusercontent.com/zeabur/service-icons/main/marketplace/redis.svg
+      template: PREBUILT
+      spec:
+        source:
+          image: valkey/valkey:8.1
+          command:
+            - valkey-server
+            - --maxmemory
+            - 128mb
+            - --maxmemory-policy
+            - volatile-lfu
+        ports:
+          - id: valkey
+            port: 6379
+            type: TCP
+        volumes:
+          - id: valkey-data
+            dir: /data
+
+    # --- Penpot Backend ---
+    - name: penpot-backend
+      icon: https://raw.githubusercontent.com/penpot/penpot/main/frontend/resources/images/icons/penpot-logo-icon.svg
+      template: PREBUILT
+      spec:
+        source:
+          image: penpotapp/backend:latest
+        ports:
+          - id: backend
+            port: 6060
+            type: HTTP
+        volumes:
+          - id: penpot-assets
+            dir: /opt/data/assets
+        env:
+          PENPOT_FLAGS:
+            default: disable-email-verification enable-smtp enable-prepl-server disable-secure-session-cookies
+          PENPOT_SECRET_KEY:
+            default: ${PENPOT_SECRET_KEY}
+          PENPOT_PUBLIC_URI:
+            default: https://${PUBLIC_DOMAIN}
+          PENPOT_DATABASE_URI:
+            default: postgresql://penpot-postgres:5432/penpot
+          PENPOT_DATABASE_USERNAME:
+            default: penpot
+          PENPOT_DATABASE_PASSWORD:
+            default: ${POSTGRES_PASSWORD}
+          PENPOT_REDIS_URI:
+            default: redis://penpot-valkey:6379/0
+          PENPOT_ASSETS_STORAGE_BACKEND:
+            default: assets-fs
+          PENPOT_STORAGE_ASSETS_FS_DIRECTORY:
+            default: /opt/data/assets
+          PENPOT_TELEMETRY_ENABLED:
+            default: "true"
+          PENPOT_SMTP_DEFAULT_FROM:
+            default: no-reply@penpot.app
+          PENPOT_SMTP_DEFAULT_REPLY_TO:
+            default: no-reply@penpot.app
+
+    # --- Penpot Frontend ---
+    - name: penpot-frontend
+      icon: https://raw.githubusercontent.com/penpot/penpot/main/frontend/resources/images/icons/penpot-logo-icon.svg
+      template: PREBUILT
+      domainKey: PUBLIC_DOMAIN
+      spec:
+        source:
+          image: penpotapp/frontend:latest
+        ports:
+          - id: frontend
+            port: 8080
+            type: HTTP
+        volumes:
+          - id: penpot-assets-fe
+            dir: /opt/data/assets
+        env:
+          PENPOT_FLAGS:
+            default: disable-email-verification disable-secure-session-cookies
+          PENPOT_BACKEND_URI:
+            default: http://penpot-backend:6060
+          PENPOT_EXPORTER_URI:
+            default: http://penpot-exporter:6061
+          PENPOT_SECRET_KEY:
+            default: ${PENPOT_SECRET_KEY}
+          PENPOT_PUBLIC_URI:
+            default: https://${PUBLIC_DOMAIN}
+
+    # --- Penpot Exporter ---
+    - name: penpot-exporter
+      icon: https://raw.githubusercontent.com/penpot/penpot/main/frontend/resources/images/icons/penpot-logo-icon.svg
+      template: PREBUILT
+      spec:
+        source:
+          image: penpotapp/exporter:latest
+        ports:
+          - id: exporter
+            port: 6061
+            type: HTTP
+        env:
+          PENPOT_PUBLIC_URI:
+            default: http://penpot-frontend:8080
+          PENPOT_REDIS_URI:
+            default: redis://penpot-valkey:6379/0
+          PENPOT_SECRET_KEY:
+            default: ${PENPOT_SECRET_KEY}
+
+localization:
+  zh-TW:
+    description: Penpot 是開源的設計與原型製作平台，支援設計與開發團隊協作。
+    variables:
+      - key: PUBLIC_DOMAIN
+        name: 網域
+        description: 存取 Penpot 的網域
+      - key: PENPOT_SECRET_KEY
+        name: 密鑰
+        description: 用於簽署權杖的密鑰（留空自動產生）
+  zh-CN:
+    description: Penpot 是开源的设计与原型制作平台，支持设计与开发团队协作。
+    variables:
+      - key: PUBLIC_DOMAIN
+        name: 域名
+        description: 访问 Penpot 的域名
+      - key: PENPOT_SECRET_KEY
+        name: 密钥
+        description: 用于签署令牌的密钥（留空自动生成）
+  ja-JP:
+    description: Penpot はデザインと開発チームのコラボレーションのためのオープンソースデザイン＆プロトタイピングプラットフォームです。
+    variables:
+      - key: PUBLIC_DOMAIN
+        name: ドメイン
+        description: Penpot にアクセスするためのドメイン
+      - key: PENPOT_SECRET_KEY
+        name: シークレットキー
+        description: トークン署名用のシークレットキー（空欄で自動生成）
